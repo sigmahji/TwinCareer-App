@@ -21,6 +21,9 @@ import kotlinx.coroutines.withContext
 
 data class TwinCareerUiState(
     val showOnboarding: Boolean = true,
+    val currentUser: StudentAccount? = null,
+    val googleAccounts: List<StudentAccount> = emptyList(),
+    val authError: String? = null,
     val darkTheme: Boolean = false,
     val activeTab: MainTab = MainTab.TWIN,
     val aiConfig: AiProviderConfig = AiProviderConfig(),
@@ -78,6 +81,7 @@ data class TwinCareerUiState(
 
 class TwinCareerViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("twincareer_app_prefs_v1", Context.MODE_PRIVATE)
+    private val authStore = StudentAuthStore(prefs.getString("auth_accounts_json", null))
 
     private val _uiState = MutableStateFlow(loadInitialState())
     val uiState: StateFlow<TwinCareerUiState> = _uiState.asStateFlow()
@@ -87,37 +91,142 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
 
     private var timerJob: Job? = null
 
+    private fun vaultPrefix(account: StudentAccount?): String =
+        account?.id ?: "guest_vault"
+
     private fun loadInitialState(): TwinCareerUiState {
         val seenOnboarding = prefs.getBoolean("seen_onboarding", false)
         val darkTheme = prefs.getBoolean("dark_theme", false)
-        val selectedJob = prefs.getString("selected_job_id", "job_2") ?: "job_2"
-        val savedTwinJson = prefs.getString("digital_twin_json", null)
-        val savedTwin = savedTwinJson?.let { SimpleJson.parseSafeObject(it)?.let(SimpleJson::valToTwin) }
+        val activeEmail = prefs.getString("active_user_email", null)
+        val activeUser = activeEmail?.let { authStore.findByEmail(it) }
 
-        return TwinCareerUiState(
+        val base = TwinCareerUiState(
             showOnboarding = !seenOnboarding,
+            currentUser = activeUser,
+            googleAccounts = authStore.listGoogleAccounts(),
             darkTheme = darkTheme,
+        )
+        return if (activeUser != null) loadVaultIntoState(base, activeUser) else base
+    }
+
+    private fun loadVaultIntoState(base: TwinCareerUiState, account: StudentAccount): TwinCareerUiState {
+        val vp = vaultPrefix(account)
+        val selectedJob = prefs.getString("${vp}_selected_job_id", "job_2") ?: "job_2"
+        val savedTwinJson = prefs.getString("${vp}_digital_twin_json", null)
+        val savedTwin = savedTwinJson?.let { SimpleJson.parseSafeObject(it)?.let(SimpleJson::valToTwin) }
+        val savedResume = prefs.getString("${vp}_tailored_resume", null)
+        val acquiredCsv = prefs.getString("${vp}_sprint_acquired", "") ?: ""
+        val acquired = acquiredCsv.split("|").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+        return base.copy(
+            currentUser = account,
+            googleAccounts = authStore.listGoogleAccounts(),
+            authError = null,
+            activeTab = MainTab.TWIN,
             selectedJobId = selectedJob,
             digitalTwin = savedTwin,
+            extractedRawText = "",
+            matchResult = null,
+            baseMatchScoreBeforeSprint = null,
+            sprintRoadmap = null,
+            completedMilestoneIds = emptySet(),
+            sprintAcquiredSkills = acquired,
+            tailoredResumeMarkdown = savedResume,
+            interviewDrill = null,
+            practicedQuestionKeys = emptySet(),
+            lastPdfWarning = null,
         )
     }
 
     private fun persistCore() {
         val s = _uiState.value
-        prefs.edit()
+        val editor = prefs.edit()
             .putBoolean("seen_onboarding", !s.showOnboarding)
             .putBoolean("dark_theme", s.darkTheme)
-            .putString("selected_job_id", s.selectedJobId)
-            .putString("digital_twin_json", s.digitalTwin?.let { SimpleJson.twinToJson(it, pretty = false) })
-            .apply()
+            .putString("auth_accounts_json", authStore.toJson())
+            .putString("active_user_email", s.currentUser?.email)
+
+        val user = s.currentUser
+        if (user != null) {
+            val vp = vaultPrefix(user)
+            editor
+                .putString("${vp}_selected_job_id", s.selectedJobId)
+                .putString("${vp}_digital_twin_json", s.digitalTwin?.let { SimpleJson.twinToJson(it, pretty = false) })
+                .putString("${vp}_tailored_resume", s.tailoredResumeMarkdown)
+                .putString("${vp}_sprint_acquired", s.sprintAcquiredSkills.joinToString("|"))
+        }
+        editor.apply()
     }
 
     private fun emitToast(msg: String) {
         _messages.tryEmit(msg)
     }
 
+    fun clearAuthError() {
+        _uiState.update { it.copy(authError = null) }
+    }
+
+    fun signInWithEmail(email: String, password: String) {
+        val outcome = authStore.signInWithEmail(email, password)
+        if (!outcome.ok || outcome.account == null) {
+            _uiState.update { it.copy(authError = outcome.error ?: "Sign-in failed.") }
+            return
+        }
+        val account = outcome.account
+        _uiState.update { loadVaultIntoState(it, account) }
+        persistCore()
+        emitToast("Welcome back, ${account.fullName}! Your private vault is unlocked.")
+    }
+
+    fun registerWithEmail(fullName: String, email: String, password: String, confirmPassword: String) {
+        val outcome = authStore.registerWithEmail(fullName, email, password, confirmPassword)
+        if (!outcome.ok || outcome.account == null) {
+            _uiState.update { it.copy(authError = outcome.error ?: "Could not create account.") }
+            return
+        }
+        val account = outcome.account
+        _uiState.update { loadVaultIntoState(it, account) }
+        persistCore()
+        emitToast("Protected student vault created for ${account.fullName}!")
+    }
+
+    fun signInWithGoogle(fullName: String, email: String) {
+        val outcome = authStore.signInWithGoogle(fullName, email)
+        if (!outcome.ok || outcome.account == null) {
+            _uiState.update { it.copy(authError = outcome.error ?: "Google Sign-In failed.") }
+            return
+        }
+        val account = outcome.account
+        _uiState.update { loadVaultIntoState(it, account) }
+        persistCore()
+        emitToast("Signed in via Google as ${account.fullName} (${account.email}).")
+    }
+
+    fun signOutAndLockVault() {
+        persistCore()
+        timerJob?.cancel()
+        val keepDark = _uiState.value.darkTheme
+        val keepConfig = _uiState.value.aiConfig
+        prefs.edit().remove("active_user_email").apply()
+        _uiState.value = TwinCareerUiState(
+            showOnboarding = false,
+            currentUser = null,
+            googleAccounts = authStore.listGoogleAccounts(),
+            darkTheme = keepDark,
+            aiConfig = keepConfig,
+        )
+        emitToast("Vault locked & signed out safely.")
+    }
+
     fun completeOnboarding(loadDemoImmediately: Boolean = false) {
         _uiState.update { it.copy(showOnboarding = false) }
+        if (loadDemoImmediately && _uiState.value.currentUser == null) {
+            // Sign into default Google demo account so the quick-start remains protected in a personal vault
+            val outcome = authStore.signInWithGoogle("Hamza Tariq", "hamza.tariq@gmail.com")
+            if (outcome.ok && outcome.account != null) {
+                _uiState.update { loadVaultIntoState(it, outcome.account) }
+            }
+        }
         persistCore()
         if (loadDemoImmediately) {
             loadDemoProfile(primary = true)
@@ -607,12 +716,15 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
         timerJob?.cancel()
         val keepDark = _uiState.value.darkTheme
         val keepConfig = _uiState.value.aiConfig
+        val keepUser = _uiState.value.currentUser
         _uiState.value = TwinCareerUiState(
             showOnboarding = false,
+            currentUser = keepUser,
+            googleAccounts = authStore.listGoogleAccounts(),
             darkTheme = keepDark,
             aiConfig = keepConfig,
         )
         persistCore()
-        emitToast("All session state reset cleanly.")
+        emitToast("Your student vault data has been reset cleanly.")
     }
 }

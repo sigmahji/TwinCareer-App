@@ -22,6 +22,7 @@
 
 ## Key Native Mobile Features
 
+- **Protected Student Login & Private Data Vault:** Sign in via **Continue with Google** (native Google Account Chooser sheet) or **Email & Password** (`Sign In` / `Create Account` hashed with salted `PBKDF2WithHmacSHA256`). Every student's transcripts, Digital Twin, sprint progress, and resumes stay strictly isolated in their own per-account vault and lock immediately on Sign Out.
 - **Animated 3-Slide Onboarding Showcase:** Custom Jetpack Compose Canvas illustrations (orbiting skill graph, Islamabad/Lahore/Rawalpindi radar pulse, rising career trajectory) with 1-tap Demo Quick-Start.
 - **Native PDF Transcript Ingestion:** Uses Android `OpenDocument` picker + pure-Kotlin `FlateDecode` (`java.util.zip.Inflater`) PDF text extractor to parse transcripts/CVs directly on-device.
 - **Pakistani Tech Market Radar:** Filterable local roles across **Islamabad, Lahore & Rawalpindi** with transparent PKR salary bands, custom JD matching, and spring-animated Compose Canvas radial Match Score Gauge.

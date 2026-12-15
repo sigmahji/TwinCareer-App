@@ -73,6 +73,7 @@ import com.twincareer.app.ui.components.JsonInspectorSheet
 import com.twincareer.app.ui.components.SettingsBottomSheet
 import com.twincareer.app.ui.components.WorkforceScorecardStrip
 import com.twincareer.app.ui.screens.CareerScreen
+import com.twincareer.app.ui.screens.LoginScreen
 import com.twincareer.app.ui.screens.MarketScreen
 import com.twincareer.app.ui.screens.OnboardingScreen
 import com.twincareer.app.ui.screens.SprintScreen
@@ -138,7 +139,8 @@ fun TwinCareerAppRoot(vm: TwinCareerViewModel = viewModel()) {
     }
 
     val view = LocalView.current
-    val useLightStatusBars = !state.darkTheme && !state.showOnboarding
+    val isDarkAuthSurface = state.showOnboarding || state.currentUser == null
+    val useLightStatusBars = !state.darkTheme && !isDarkAuthSurface
     SideEffect {
         val window = (view.context as? ComponentActivity)?.window ?: return@SideEffect
         val controller = WindowCompat.getInsetsController(window, view)
@@ -151,6 +153,15 @@ fun TwinCareerAppRoot(vm: TwinCareerViewModel = viewModel()) {
             OnboardingScreen(
                 onLaunchEmpty = { vm.completeOnboarding(loadDemoImmediately = false) },
                 onQuickStartDemo = { vm.completeOnboarding(loadDemoImmediately = true) },
+            )
+        } else if (state.currentUser == null) {
+            LoginScreen(
+                googleAccounts = state.googleAccounts,
+                authError = state.authError,
+                onClearError = { vm.clearAuthError() },
+                onSignInEmail = { email, password -> vm.signInWithEmail(email, password) },
+                onRegisterEmail = { name, email, pass, confirm -> vm.registerWithEmail(name, email, pass, confirm) },
+                onSignInGoogle = { name, email -> vm.signInWithGoogle(name, email) },
             )
         } else {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -353,6 +364,7 @@ fun TwinCareerAppRoot(vm: TwinCareerViewModel = viewModel()) {
                 // Settings Bottom Sheet
                 if (showSettingsSheet) {
                     SettingsBottomSheet(
+                        currentUser = state.currentUser,
                         config = state.aiConfig,
                         darkTheme = state.darkTheme,
                         hasTwin = state.digitalTwin != null,
@@ -366,6 +378,7 @@ fun TwinCareerAppRoot(vm: TwinCareerViewModel = viewModel()) {
                         },
                         onReplayOnboarding = { vm.replayOnboarding() },
                         onResetState = { vm.resetAllState() },
+                        onSignOut = { vm.signOutAndLockVault() },
                     )
                 }
 

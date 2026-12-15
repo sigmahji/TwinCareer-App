@@ -1,9 +1,12 @@
 package com.twincareer.app
 
 import com.twincareer.app.data.AiEngine
+import com.twincareer.app.data.AuthCrypto
+import com.twincareer.app.data.AuthProvider
 import com.twincareer.app.data.CatalogData
 import com.twincareer.app.data.PdfTextExtractor
 import com.twincareer.app.data.SimpleJson
+import com.twincareer.app.data.StudentAuthStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -155,5 +158,38 @@ class TwinCareerEngineTest {
         assertEquals("FastAPI", backendDrill.technicalQuestions[0].stackFocus)
         assertEquals("PostgreSQL", backendDrill.technicalQuestions[1].stackFocus)
         assertEquals("Docker", backendDrill.technicalQuestions[2].stackFocus)
+    }
+
+    @Test
+    fun studentAuthStore_hashesPasswordsAndIsolatesPerStudentVaults() {
+        val store = StudentAuthStore()
+
+        // Email sign-up with validation & PBKDF2 hashing
+        val badEmail = store.registerWithEmail("Ali", "not-an-email", "secret123", "secret123")
+        assertFalse(badEmail.ok)
+        val mismatch = store.registerWithEmail("Ali", "ali@nu.edu.pk", "secret123", "different")
+        assertFalse(mismatch.ok)
+
+        val reg = store.registerWithEmail("Ali Raza", "ali@nu.edu.pk", "StrongPass99", "StrongPass99")
+        assertTrue(reg.ok)
+        assertEquals(AuthProvider.EMAIL, reg.account!!.provider)
+
+        // Ensure plaintext password is NEVER stored in serialized JSON
+        val serialized = store.toJson()
+        assertFalse(serialized.contains("StrongPass99"))
+
+        // Restore store from JSON and verify sign-in + wrong password rejection
+        val restored = StudentAuthStore(serialized)
+        assertFalse(restored.signInWithEmail("ali@nu.edu.pk", "WrongPass").ok)
+        val goodLogin = restored.signInWithEmail("ALI@NU.EDU.PK", "StrongPass99")
+        assertTrue(goodLogin.ok)
+        assertEquals("Ali Raza", goodLogin.account!!.fullName)
+
+        // Google sign-in & distinct vault IDs for strict data isolation
+        val googleLogin = restored.signInWithGoogle("Sana Malik", "sana.malik@gmail.com")
+        assertTrue(googleLogin.ok)
+        assertEquals(AuthProvider.GOOGLE, googleLogin.account!!.provider)
+        assertFalse(goodLogin.account!!.id == googleLogin.account!!.id)
+        assertEquals(AuthCrypto.vaultIdForEmail("ali@nu.edu.pk"), goodLogin.account!!.id)
     }
 }

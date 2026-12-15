@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -76,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.twincareer.app.data.AiProviderConfig
 import com.twincareer.app.data.AiProviderPreset
+import com.twincareer.app.data.StudentAccount
 import com.twincareer.app.data.TwinCareerUiState
 import com.twincareer.app.ui.theme.BrandAmber600
 import com.twincareer.app.ui.theme.BrandBlue600
@@ -415,6 +418,7 @@ fun BusyOverlay(visible: Boolean, message: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsBottomSheet(
+    currentUser: StudentAccount?,
     config: AiProviderConfig,
     darkTheme: Boolean,
     hasTwin: Boolean,
@@ -424,6 +428,7 @@ fun SettingsBottomSheet(
     onShareTwinJson: () -> Unit,
     onReplayOnboarding: () -> Unit,
     onResetState: () -> Unit,
+    onSignOut: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showApiKey by remember { mutableStateOf(false) }
@@ -448,10 +453,87 @@ fun SettingsBottomSheet(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = BrandTeal600)
-                    Text("AI Engine & Workspace", style = MaterialTheme.typography.titleLarge)
+                    Text("Account & AI Workspace", style = MaterialTheme.typography.titleLarge)
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close settings")
+                }
+            }
+
+            // Protected Signed-In Student Account Card
+            if (currentUser != null) {
+                val initials = currentUser.fullName.split(" ")
+                    .filter { it.isNotBlank() }
+                    .take(2)
+                    .joinToString("") { it.first().uppercase() }
+                    .ifEmpty { "ST" }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = BrandTeal600.copy(alpha = 0.09f),
+                    border = BorderStroke(1.dp, BrandTeal600.copy(alpha = 0.3f)),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(BrandTeal600, BrandBlue600))),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(currentUser.fullName, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    currentUser.email,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = BrandEmerald600.copy(alpha = 0.15f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = BrandEmerald600, modifier = Modifier.size(12.dp))
+                                    Text(
+                                        currentUser.provider.label.substringBefore(" "),
+                                        color = BrandEmerald600,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                onDismiss()
+                                onSignOut()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = BrandRose600),
+                            border = BorderStroke(1.dp, BrandRose600.copy(alpha = 0.45f)),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Sign Out & Lock Student Vault")
+                        }
+                    }
                 }
             }
 
