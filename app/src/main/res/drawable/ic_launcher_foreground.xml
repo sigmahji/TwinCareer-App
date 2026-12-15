@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Twin Layered Diamond Emblem -->
+    <path
+        android:pathData="M54,26 L78,39 L54,52 L30,39 Z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M30,52 L54,65 L78,52"
+        android:strokeWidth="5.2"
+        android:strokeColor="#FF99F6E4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M30,65 L54,78 L78,65"
+        android:strokeWidth="5.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>

@@ -1,0 +1,16 @@
+# Gradle & Build Artifacts
+.gradle/
+build/
+app/build/
+captures/
+*.hprof
+
+# Local machine SDK path (recreated automatically by Android Studio)
+local.properties
+
+# IDE & OS metadata
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.log
