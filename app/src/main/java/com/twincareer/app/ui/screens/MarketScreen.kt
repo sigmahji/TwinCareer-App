@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.WorkOutline
@@ -29,6 +30,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -81,6 +83,7 @@ fun MarketScreen(
     var cCity by remember(state.customJob.cityDisplay) { mutableStateOf(state.customJob.cityDisplay) }
     var cSkills by remember(state.customJob.requiredSkills) { mutableStateOf(state.customJob.requiredSkills.joinToString(", ")) }
     var cDesc by remember(state.customJob.description) { mutableStateOf(state.customJob.description) }
+    var showRoleComparison by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -109,7 +112,7 @@ fun MarketScreen(
                         label = {
                             Text(
                                 text = when (city) {
-                                    "All" -> "All Cities (4)"
+                                    "All" -> "All Cities (${CatalogData.localMarketCatalog.size})"
                                     "Custom" -> "Custom JD"
                                     else -> city
                                 }
@@ -126,13 +129,94 @@ fun MarketScreen(
 
         // Run Matcher CTA pinned prominently above role cards for 1-tap access
         item {
-            GradientActionButton(
-                text = "Match Selected: ${state.activeJob.title}",
-                onClick = onRunMatch,
-                modifier = Modifier.fillMaxWidth(),
-                colors = listOf(BrandTeal600, BrandTeal700),
-                leadingIcon = { Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(19.dp)) },
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GradientActionButton(
+                    text = "Match Selected: ${state.activeJob.title}",
+                    onClick = onRunMatch,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = listOf(BrandTeal600, BrandTeal700),
+                    leadingIcon = { Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(19.dp)) },
+                )
+                if (state.digitalTwin != null) {
+                    OutlinedButton(
+                        onClick = { showRoleComparison = !showRoleComparison },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Rounded.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (showRoleComparison) "Hide All-Roles Comparison"
+                            else "Compare All ${CatalogData.localMarketCatalog.size} Pakistani Roles"
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showRoleComparison && state.digitalTwin != null) {
+            item {
+                val rankings = state.allRoleRankings
+                SectionCard(borderColor = BrandBlue600.copy(alpha = 0.35f)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Best-Fit Role Radar", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Tap any role below to select it and run full gap analysis.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        rankings.forEachIndexed { idx, rank ->
+                            val best = idx == 0
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (best) BrandEmerald600.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, if (best) BrandEmerald600.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onSelectCityFilter("All")
+                                        onSelectJob(rank.job.id)
+                                        onRunMatch()
+                                    },
+                            ) {
+                                Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "${if (best) "★ " else "#${idx + 1} "}${rank.job.title}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = "${rank.matchScore}%",
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (rank.matchScore >= 75) BrandEmerald600 else if (rank.matchScore >= 50) BrandTeal600 else BrandRose600,
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { rank.matchScore / 100f },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(999.dp)),
+                                        color = if (rank.matchScore >= 75) BrandEmerald600 else if (rank.matchScore >= 50) BrandTeal600 else BrandRose600,
+                                        trackColor = MaterialTheme.colorScheme.outlineVariant,
+                                    )
+                                    Text(
+                                        text = "${rank.job.cityDisplay} • ${rank.matchedCount} matched / ${rank.missingCount} gaps${if (best) " • Best Fit" else ""}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Match Result Intelligence Dashboard (appears right at top once computed!)

@@ -7,6 +7,7 @@ import com.twincareer.app.data.CatalogData
 import com.twincareer.app.data.PdfTextExtractor
 import com.twincareer.app.data.SimpleJson
 import com.twincareer.app.data.StudentAuthStore
+import com.twincareer.app.data.StudentVaultSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -105,14 +106,17 @@ class TwinCareerEngineTest {
     }
 
     @Test
-    fun semanticMatcher_evaluatesAllFourPakistaniRoles() {
-        assertEquals(4, CatalogData.localMarketCatalog.size)
+    fun semanticMatcher_evaluatesAllSixPakistaniRolesAndRanksBestFit() {
+        assertEquals(6, CatalogData.localMarketCatalog.size)
         val twin = CatalogData.demoPrimaryTwin
         for (job in CatalogData.localMarketCatalog) {
             val match = AiEngine.buildHeuristicMatch(twin, job)
             assertTrue(match.matchScore in 22..98)
             assertEquals(job.requiredSkills.size, match.matchedSkills.size + match.missingSkills.size)
         }
+        val rankings = AiEngine.evaluateAllRolesRanking(twin)
+        assertEquals(6, rankings.size)
+        assertTrue(rankings.first().matchScore >= rankings.last().matchScore)
     }
 
     @Test
@@ -158,38 +162,106 @@ class TwinCareerEngineTest {
         assertEquals("FastAPI", backendDrill.technicalQuestions[0].stackFocus)
         assertEquals("PostgreSQL", backendDrill.technicalQuestions[1].stackFocus)
         assertEquals("Docker", backendDrill.technicalQuestions[2].stackFocus)
+
+        val devopsDrill = AiEngine.buildHeuristicInterview(twin, CatalogData.localMarketCatalog[4])
+        assertEquals("Docker Security", devopsDrill.technicalQuestions[0].stackFocus)
+        val flutterDrill = AiEngine.buildHeuristicInterview(twin, CatalogData.localMarketCatalog[5])
+        assertEquals("Flutter Rendering", flutterDrill.technicalQuestions[0].stackFocus)
     }
 
     @Test
-    fun studentAuthStore_hashesPasswordsAndIsolatesPerStudentVaults() {
+    fun studentAuthStore_enforcesAesGcmVaultEncryptionTakeoverBlockLockoutAndRecovery() {
         val store = StudentAuthStore()
 
-        // Email sign-up with validation & PBKDF2 hashing
-        val badEmail = store.registerWithEmail("Ali", "not-an-email", "secret123", "secret123")
-        assertFalse(badEmail.ok)
-        val mismatch = store.registerWithEmail("Ali", "ali@nu.edu.pk", "secret123", "different")
-        assertFalse(mismatch.ok)
+        // 1. Validation & PBKDF2 registration with Vault Recovery Code
+        assertFalse(store.registerWithEmail("Ali", "not-an-email", "secret123", "secret123").ok)
+        assertFalse(store.registerWithEmail("Ali", "ali@nu.edu.pk", "secret123", "different").ok)
 
         val reg = store.registerWithEmail("Ali Raza", "ali@nu.edu.pk", "StrongPass99", "StrongPass99")
         assertTrue(reg.ok)
-        assertEquals(AuthProvider.EMAIL, reg.account!!.provider)
+        val aliAcc = requireNotNull(reg.account)
+        val initialRecoveryCode = requireNotNull(reg.recoveryCode)
+        assertEquals(AuthProvider.EMAIL, aliAcc.provider)
+        assertTrue(initialRecoveryCode.startsWith("TC-"))
+        assertEquals(64, aliAcc.vaultSecretHex.length)
 
-        // Ensure plaintext password is NEVER stored in serialized JSON
+        // 2. Plaintext password and recovery code must NEVER be persisted
         val serialized = store.toJson()
         assertFalse(serialized.contains("StrongPass99"))
+        assertFalse(serialized.contains(initialRecoveryCode))
 
-        // Restore store from JSON and verify sign-in + wrong password rejection
+        // 3. Google Sign-In must NOT bypass Email+Password protection (account takeover check)
         val restored = StudentAuthStore(serialized)
-        assertFalse(restored.signInWithEmail("ali@nu.edu.pk", "WrongPass").ok)
-        val goodLogin = restored.signInWithEmail("ALI@NU.EDU.PK", "StrongPass99")
-        assertTrue(goodLogin.ok)
-        assertEquals("Ali Raza", goodLogin.account!!.fullName)
+        val takeoverAttempt = restored.signInWithGoogle("Attacker", "ali@nu.edu.pk")
+        assertFalse(takeoverAttempt.ok)
 
-        // Google sign-in & distinct vault IDs for strict data isolation
-        val googleLogin = restored.signInWithGoogle("Sana Malik", "sana.malik@gmail.com")
-        assertTrue(googleLogin.ok)
-        assertEquals(AuthProvider.GOOGLE, googleLogin.account!!.provider)
-        assertFalse(goodLogin.account!!.id == googleLogin.account!!.id)
-        assertEquals(AuthCrypto.vaultIdForEmail("ali@nu.edu.pk"), goodLogin.account!!.id)
+        // 4. Brute-force lockout after 5 wrong attempts
+        val baseTime = 1_700_000_000_000L
+        repeat(4) {
+            val fail = restored.signInWithEmail("ali@nu.edu.pk", "WrongPass", nowMs = baseTime)
+            assertFalse(fail.ok)
+            assertFalse(fail.locked)
+        }
+        val fifthFail = restored.signInWithEmail("ali@nu.edu.pk", "WrongPass", nowMs = baseTime)
+        assertFalse(fifthFail.ok)
+        assertTrue(fifthFail.locked)
+        // Even correct password is blocked while cooldown is active
+        assertFalse(restored.signInWithEmail("ali@nu.edu.pk", "StrongPass99", nowMs = baseTime + 5_000L).ok)
+        // After 30s cooldown, valid password unlocks cleanly
+        val afterCooldown = restored.signInWithEmail("ALI@NU.EDU.PK", "StrongPass99", nowMs = baseTime + 35_000L)
+        assertTrue(afterCooldown.ok)
+        val unlockedAcc = requireNotNull(afterCooldown.account)
+        assertEquals("Ali Raza", unlockedAcc.fullName)
+
+        // 5. AES-256-GCM full StudentVaultSnapshot encryption + tamper & wrong-key rejection
+        val sampleMatch = AiEngine.buildHeuristicMatch(CatalogData.demoPrimaryTwin, CatalogData.localMarketCatalog[1])
+        val sampleSprint = AiEngine.buildHeuristicSprint(CatalogData.demoPrimaryTwin, CatalogData.localMarketCatalog[1], sampleMatch.missingSkills)
+        val sampleInterview = AiEngine.buildHeuristicInterview(CatalogData.demoPrimaryTwin, CatalogData.localMarketCatalog[1])
+        val snapshot = StudentVaultSnapshot(
+            selectedJobId = "job_2",
+            digitalTwin = CatalogData.demoPrimaryTwin,
+            extractedRawText = "FAST-NUCES Official Transcript",
+            matchResult = sampleMatch,
+            baseMatchScoreBeforeSprint = sampleMatch.matchScore,
+            sprintRoadmap = sampleSprint,
+            completedMilestoneIds = setOf(sampleSprint.dailyPlan.first().id),
+            sprintAcquiredSkills = setOf("FastAPI"),
+            tailoredResumeMarkdown = "# HAMZA TARIQ",
+            interviewDrill = sampleInterview,
+            practicedQuestionKeys = setOf("b_0"),
+        )
+        val vaultJson = SimpleJson.vaultToJson(snapshot)
+        val encrypted = AuthCrypto.encryptVault(vaultJson, unlockedAcc.vaultSecretHex)
+        assertTrue(encrypted.startsWith("enc_v1:"))
+        assertFalse(encrypted.contains("FAST-NUCES"))
+        assertFalse(encrypted.contains("HAMZA TARIQ"))
+
+        val decrypted = requireNotNull(AuthCrypto.decryptVault(encrypted, unlockedAcc.vaultSecretHex))
+        val restoredVault = requireNotNull(SimpleJson.jsonToVault(decrypted))
+        assertEquals("Hamza Tariq", restoredVault.digitalTwin?.name)
+        assertEquals(sampleMatch.matchScore, restoredVault.matchResult?.matchScore)
+        assertEquals(setOf("FastAPI"), restoredVault.sprintAcquiredSkills)
+        assertEquals(setOf("b_0"), restoredVault.practicedQuestionKeys)
+
+        // Tampered ciphertext and wrong student's key must both fail closed
+        val tampered = encrypted.dropLast(2) + if (encrypted.endsWith("00")) "ff" else "00"
+        assertNull(AuthCrypto.decryptVault(tampered, unlockedAcc.vaultSecretHex))
+        val googleOutcome = restored.signInWithGoogle("Sana Malik", "sana.malik@gmail.com")
+        assertTrue(googleOutcome.ok)
+        val sanaAcc = requireNotNull(googleOutcome.account)
+        assertFalse(unlockedAcc.id == sanaAcc.id)
+        assertNull(AuthCrypto.decryptVault(encrypted, sanaAcc.vaultSecretHex))
+
+        // 6. Recovery code password reset (rotates code & invalidates old code) + change password + delete
+        val resetRes = restored.resetPasswordWithRecoveryCode("ali@nu.edu.pk", initialRecoveryCode, "NewPass2026", "NewPass2026")
+        assertTrue(resetRes.ok)
+        assertFalse(restored.resetPasswordWithRecoveryCode("ali@nu.edu.pk", initialRecoveryCode, "Another99", "Another99").ok)
+        assertTrue(restored.signInWithEmail("ali@nu.edu.pk", "NewPass2026").ok)
+        assertTrue(restored.changePassword("ali@nu.edu.pk", "NewPass2026", "FinalPass99", "FinalPass99").ok)
+        assertTrue(restored.updateDisplayName("ali@nu.edu.pk", "Ali Raza Khan").ok)
+        assertEquals("Ali Raza Khan", restored.findByEmail("ali@nu.edu.pk")?.fullName)
+        assertFalse(restored.deleteAccount("ali@nu.edu.pk", "WrongPw").ok)
+        assertTrue(restored.deleteAccount("ali@nu.edu.pk", "FinalPass99").ok)
+        assertNull(restored.findByEmail("ali@nu.edu.pk"))
     }
 }

@@ -24,6 +24,8 @@ data class TwinCareerUiState(
     val currentUser: StudentAccount? = null,
     val googleAccounts: List<StudentAccount> = emptyList(),
     val authError: String? = null,
+    val keepSignedIn: Boolean = true,
+    val issuedRecoveryCode: String? = null,
     val darkTheme: Boolean = false,
     val activeTab: MainTab = MainTab.TWIN,
     val aiConfig: AiProviderConfig = AiProviderConfig(),
@@ -77,6 +79,9 @@ data class TwinCareerUiState(
             val cur = matchResult?.matchScore ?: return 0
             return (cur - base).coerceAtLeast(0)
         }
+
+    val allRoleRankings: List<RoleMatchRank>
+        get() = digitalTwin?.let(AiEngine::evaluateAllRolesRanking) ?: emptyList()
 }
 
 class TwinCareerViewModel(application: Application) : AndroidViewModel(application) {
@@ -97,13 +102,15 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
     private fun loadInitialState(): TwinCareerUiState {
         val seenOnboarding = prefs.getBoolean("seen_onboarding", false)
         val darkTheme = prefs.getBoolean("dark_theme", false)
-        val activeEmail = prefs.getString("active_user_email", null)
+        val keepSignedIn = prefs.getBoolean("keep_signed_in", true)
+        val activeEmail = if (keepSignedIn) prefs.getString("active_user_email", null) else null
         val activeUser = activeEmail?.let { authStore.findByEmail(it) }
 
         val base = TwinCareerUiState(
             showOnboarding = !seenOnboarding,
             currentUser = activeUser,
             googleAccounts = authStore.listGoogleAccounts(),
+            keepSignedIn = keepSignedIn,
             darkTheme = darkTheme,
         )
         return if (activeUser != null) loadVaultIntoState(base, activeUser) else base
@@ -111,6 +118,37 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun loadVaultIntoState(base: TwinCareerUiState, account: StudentAccount): TwinCareerUiState {
         val vp = vaultPrefix(account)
+        val encryptedBlob = prefs.getString("${vp}_encrypted_vault", null)
+        val decryptedJson = if (encryptedBlob != null && account.vaultSecretHex.length == 64) {
+            AuthCrypto.decryptVault(encryptedBlob, account.vaultSecretHex)
+        } else {
+            null
+        }
+        val snapshot = decryptedJson?.let(SimpleJson::jsonToVault)
+
+        if (snapshot != null) {
+            return base.copy(
+                currentUser = account,
+                googleAccounts = authStore.listGoogleAccounts(),
+                authError = null,
+                activeTab = MainTab.TWIN,
+                selectedJobId = snapshot.selectedJobId,
+                customJob = snapshot.customJob ?: base.customJob,
+                digitalTwin = snapshot.digitalTwin,
+                extractedRawText = snapshot.extractedRawText,
+                matchResult = snapshot.matchResult,
+                baseMatchScoreBeforeSprint = snapshot.baseMatchScoreBeforeSprint,
+                sprintRoadmap = snapshot.sprintRoadmap,
+                completedMilestoneIds = snapshot.completedMilestoneIds,
+                sprintAcquiredSkills = snapshot.sprintAcquiredSkills,
+                tailoredResumeMarkdown = snapshot.tailoredResumeMarkdown,
+                interviewDrill = snapshot.interviewDrill,
+                practicedQuestionKeys = snapshot.practicedQuestionKeys,
+                lastPdfWarning = null,
+            )
+        }
+
+        // Seamless one-time migration from legacy v1.1.0 plaintext vault keys
         val selectedJob = prefs.getString("${vp}_selected_job_id", "job_2") ?: "job_2"
         val savedTwinJson = prefs.getString("${vp}_digital_twin_json", null)
         val savedTwin = savedTwinJson?.let { SimpleJson.parseSafeObject(it)?.let(SimpleJson::valToTwin) }
@@ -143,17 +181,40 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
         val editor = prefs.edit()
             .putBoolean("seen_onboarding", !s.showOnboarding)
             .putBoolean("dark_theme", s.darkTheme)
+            .putBoolean("keep_signed_in", s.keepSignedIn)
             .putString("auth_accounts_json", authStore.toJson())
-            .putString("active_user_email", s.currentUser?.email)
+            .putString("active_user_email", if (s.keepSignedIn) s.currentUser?.email else null)
 
         val user = s.currentUser
         if (user != null) {
             val vp = vaultPrefix(user)
+            val snapshot = StudentVaultSnapshot(
+                selectedJobId = s.selectedJobId,
+                customJob = s.customJob,
+                digitalTwin = s.digitalTwin,
+                extractedRawText = s.extractedRawText,
+                matchResult = s.matchResult,
+                baseMatchScoreBeforeSprint = s.baseMatchScoreBeforeSprint,
+                sprintRoadmap = s.sprintRoadmap,
+                completedMilestoneIds = s.completedMilestoneIds,
+                sprintAcquiredSkills = s.sprintAcquiredSkills,
+                tailoredResumeMarkdown = s.tailoredResumeMarkdown,
+                interviewDrill = s.interviewDrill,
+                practicedQuestionKeys = s.practicedQuestionKeys,
+            )
+            val rawJson = SimpleJson.vaultToJson(snapshot)
+            val payload = if (user.vaultSecretHex.length == 64) {
+                AuthCrypto.encryptVault(rawJson, user.vaultSecretHex)
+            } else {
+                rawJson
+            }
             editor
-                .putString("${vp}_selected_job_id", s.selectedJobId)
-                .putString("${vp}_digital_twin_json", s.digitalTwin?.let { SimpleJson.twinToJson(it, pretty = false) })
-                .putString("${vp}_tailored_resume", s.tailoredResumeMarkdown)
-                .putString("${vp}_sprint_acquired", s.sprintAcquiredSkills.joinToString("|"))
+                .putString("${vp}_encrypted_vault", payload)
+                // Remove legacy plaintext keys so sensitive student data never rests unencrypted
+                .remove("${vp}_selected_job_id")
+                .remove("${vp}_digital_twin_json")
+                .remove("${vp}_tailored_resume")
+                .remove("${vp}_sprint_acquired")
         }
         editor.apply()
     }
@@ -166,48 +227,129 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(authError = null) }
     }
 
-    fun signInWithEmail(email: String, password: String) {
+    fun dismissIssuedRecoveryCode() {
+        _uiState.update { it.copy(issuedRecoveryCode = null) }
+    }
+
+    fun setKeepSignedIn(enabled: Boolean) {
+        _uiState.update { it.copy(keepSignedIn = enabled) }
+        persistCore()
+    }
+
+    fun signInWithEmail(email: String, password: String, keepSignedIn: Boolean = _uiState.value.keepSignedIn) {
         val outcome = authStore.signInWithEmail(email, password)
         if (!outcome.ok || outcome.account == null) {
             _uiState.update { it.copy(authError = outcome.error ?: "Sign-in failed.") }
+            persistCore()
             return
         }
         val account = outcome.account
-        _uiState.update { loadVaultIntoState(it, account) }
+        _uiState.update { loadVaultIntoState(it.copy(keepSignedIn = keepSignedIn), account) }
         persistCore()
-        emitToast("Welcome back, ${account.fullName}! Your private vault is unlocked.")
+        emitToast("Welcome back, ${account.fullName}! Your AES-256-GCM vault is unlocked.")
     }
 
-    fun registerWithEmail(fullName: String, email: String, password: String, confirmPassword: String) {
+    fun registerWithEmail(
+        fullName: String,
+        email: String,
+        password: String,
+        confirmPassword: String,
+        keepSignedIn: Boolean = _uiState.value.keepSignedIn,
+    ) {
         val outcome = authStore.registerWithEmail(fullName, email, password, confirmPassword)
         if (!outcome.ok || outcome.account == null) {
             _uiState.update { it.copy(authError = outcome.error ?: "Could not create account.") }
             return
         }
         val account = outcome.account
-        _uiState.update { loadVaultIntoState(it, account) }
+        _uiState.update {
+            loadVaultIntoState(it.copy(keepSignedIn = keepSignedIn), account).copy(
+                issuedRecoveryCode = outcome.recoveryCode,
+            )
+        }
         persistCore()
-        emitToast("Protected student vault created for ${account.fullName}!")
+        emitToast("Encrypted AES-256-GCM vault created for ${account.fullName}!")
     }
 
-    fun signInWithGoogle(fullName: String, email: String) {
+    fun signInWithGoogle(fullName: String, email: String, keepSignedIn: Boolean = _uiState.value.keepSignedIn) {
         val outcome = authStore.signInWithGoogle(fullName, email)
         if (!outcome.ok || outcome.account == null) {
             _uiState.update { it.copy(authError = outcome.error ?: "Google Sign-In failed.") }
             return
         }
         val account = outcome.account
-        _uiState.update { loadVaultIntoState(it, account) }
+        _uiState.update { loadVaultIntoState(it.copy(keepSignedIn = keepSignedIn), account) }
         persistCore()
         emitToast("Signed in via Google as ${account.fullName} (${account.email}).")
     }
 
-    fun signOutAndLockVault() {
+    fun resetPasswordWithRecoveryCode(
+        email: String,
+        recoveryCode: String,
+        newPassword: String,
+        confirmPassword: String,
+    ): String? {
+        val outcome = authStore.resetPasswordWithRecoveryCode(email, recoveryCode, newPassword, confirmPassword)
+        if (!outcome.ok || outcome.account == null) {
+            return outcome.error ?: "Password reset failed."
+        }
+        val account = outcome.account
+        _uiState.update {
+            loadVaultIntoState(it, account).copy(issuedRecoveryCode = outcome.recoveryCode)
+        }
         persistCore()
+        emitToast("Password reset! Your encrypted vault is unlocked.")
+        return null
+    }
+
+    fun updateDisplayName(newName: String): String? {
+        val email = _uiState.value.currentUser?.email ?: return "Not signed in."
+        val outcome = authStore.updateDisplayName(email, newName)
+        if (!outcome.ok || outcome.account == null) return outcome.error ?: "Update failed."
+        _uiState.update { it.copy(currentUser = outcome.account) }
+        persistCore()
+        emitToast("Updated display name to ${outcome.account.fullName}!")
+        return null
+    }
+
+    fun changePassword(currentPassword: String, newPassword: String, confirmPassword: String): String? {
+        val email = _uiState.value.currentUser?.email ?: return "Not signed in."
+        val outcome = authStore.changePassword(email, currentPassword, newPassword, confirmPassword)
+        if (!outcome.ok) return outcome.error ?: "Could not update password."
+        persistCore()
+        emitToast("Password re-hashed and updated safely!")
+        return null
+    }
+
+    fun regenerateRecoveryCode(currentPassword: String): String? {
+        val email = _uiState.value.currentUser?.email ?: return "Not signed in."
+        val outcome = authStore.regenerateRecoveryCode(email, currentPassword)
+        if (!outcome.ok) return outcome.error ?: "Could not rotate recovery code."
+        _uiState.update { it.copy(issuedRecoveryCode = outcome.recoveryCode) }
+        persistCore()
+        emitToast("New Vault Recovery Code issued!")
+        return null
+    }
+
+    fun deleteAccountAndWipeVault(verificationInput: String): String? {
+        val user = _uiState.value.currentUser ?: return "Not signed in."
+        val outcome = authStore.deleteAccount(user.email, verificationInput)
+        if (!outcome.ok) return outcome.error ?: "Account deletion cancelled."
+
+        val vp = vaultPrefix(user)
         timerJob?.cancel()
         val keepDark = _uiState.value.darkTheme
         val keepConfig = _uiState.value.aiConfig
-        prefs.edit().remove("active_user_email").apply()
+        prefs.edit()
+            .remove("active_user_email")
+            .remove("${vp}_encrypted_vault")
+            .remove("${vp}_selected_job_id")
+            .remove("${vp}_digital_twin_json")
+            .remove("${vp}_tailored_resume")
+            .remove("${vp}_sprint_acquired")
+            .putString("auth_accounts_json", authStore.toJson())
+            .apply()
+
         _uiState.value = TwinCareerUiState(
             showOnboarding = false,
             currentUser = null,
@@ -215,7 +357,26 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
             darkTheme = keepDark,
             aiConfig = keepConfig,
         )
-        emitToast("Vault locked & signed out safely.")
+        emitToast("Account deleted & encrypted student vault permanently wiped.")
+        return null
+    }
+
+    fun signOutAndLockVault() {
+        persistCore()
+        timerJob?.cancel()
+        val keepDark = _uiState.value.darkTheme
+        val keepConfig = _uiState.value.aiConfig
+        val keepSignedInPref = _uiState.value.keepSignedIn
+        prefs.edit().remove("active_user_email").apply()
+        _uiState.value = TwinCareerUiState(
+            showOnboarding = false,
+            currentUser = null,
+            googleAccounts = authStore.listGoogleAccounts(),
+            keepSignedIn = keepSignedInPref,
+            darkTheme = keepDark,
+            aiConfig = keepConfig,
+        )
+        emitToast("Encrypted vault locked & signed out safely.")
     }
 
     fun completeOnboarding(loadDemoImmediately: Boolean = false) {
@@ -434,6 +595,28 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
         emitToast("Removed \"$skill\" from Digital Twin.")
     }
 
+    fun updateTwinProfile(
+        name: String,
+        institution: String,
+        degree: String,
+        gpa: String,
+        experienceLevel: String,
+        strengthsSummary: String,
+    ) {
+        val twin = _uiState.value.digitalTwin ?: return
+        val updated = twin.copy(
+            name = name.trim().ifEmpty { twin.name },
+            institution = institution.trim().ifEmpty { twin.institution },
+            degree = degree.trim().ifEmpty { twin.degree },
+            gpa = gpa.trim().ifEmpty { twin.gpa },
+            experienceLevel = experienceLevel.trim().ifEmpty { twin.experienceLevel },
+            strengthsSummary = strengthsSummary.trim().ifEmpty { twin.strengthsSummary },
+        )
+        _uiState.update { it.copy(digitalTwin = updated) }
+        persistCore()
+        emitToast("Digital Twin profile updated & encrypted in vault!")
+    }
+
     // =========================================================================
     // TAB 2: MARKET MATCHER
     // =========================================================================
@@ -497,6 +680,7 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
                 ),
             )
         }
+        persistCore()
     }
 
     fun runSemanticMatch() {
@@ -522,6 +706,7 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
                     interviewDrill = null,
                 )
             }
+            persistCore()
             emitToast("Match Index: ${result.data.matchScore}% for ${job.title}")
             result.notice?.let { emitToast(it) }
         }
@@ -550,6 +735,7 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
                     completedMilestoneIds = emptySet(),
                 )
             }
+            persistCore()
             emitToast("7-Day Micro-Sprint ready! Check off milestones to evolve your Twin.")
             result.notice?.let { emitToast(it) }
         }
@@ -633,6 +819,7 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
                     tailoredResumeMarkdown = result.data,
                 )
             }
+            persistCore()
             emitToast("Tailored ATS Resume synthesized with X-Y-Z metrics!")
             result.notice?.let { emitToast(it) }
         }
@@ -657,6 +844,7 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
                     practicedQuestionKeys = emptySet(),
                 )
             }
+            persistCore()
             emitToast("Mock Interview Drill ready (6 tailored questions)!")
             result.notice?.let { emitToast(it) }
         }
@@ -667,6 +855,7 @@ class TwinCareerViewModel(application: Application) : AndroidViewModel(applicati
             val next = if (key in s.practicedQuestionKeys) s.practicedQuestionKeys - key else s.practicedQuestionKeys + key
             s.copy(practicedQuestionKeys = next)
         }
+        persistCore()
     }
 
     fun togglePracticeTimer() {

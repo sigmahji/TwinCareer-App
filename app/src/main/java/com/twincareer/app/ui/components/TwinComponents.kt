@@ -30,13 +30,17 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -52,7 +56,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -78,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.twincareer.app.data.AiProviderConfig
 import com.twincareer.app.data.AiProviderPreset
+import com.twincareer.app.data.AuthProvider
 import com.twincareer.app.data.StudentAccount
 import com.twincareer.app.data.TwinCareerUiState
 import com.twincareer.app.ui.theme.BrandAmber600
@@ -419,10 +426,16 @@ fun BusyOverlay(visible: Boolean, message: String) {
 @Composable
 fun SettingsBottomSheet(
     currentUser: StudentAccount?,
+    keepSignedIn: Boolean,
     config: AiProviderConfig,
     darkTheme: Boolean,
     hasTwin: Boolean,
     onDismiss: () -> Unit,
+    onToggleKeepSignedIn: (Boolean) -> Unit,
+    onUpdateDisplayName: (String) -> String?,
+    onChangePassword: (String, String, String) -> String?,
+    onRotateRecoveryCode: (String) -> String?,
+    onDeleteAccount: (String) -> String?,
     onUpdateConfig: (AiProviderPreset?, String?, String?, String?) -> Unit,
     onToggleTheme: () -> Unit,
     onShareTwinJson: () -> Unit,
@@ -432,6 +445,13 @@ fun SettingsBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showApiKey by remember { mutableStateOf(false) }
+    var showVaultControls by remember { mutableStateOf(false) }
+    var nameDraft by remember(currentUser?.fullName) { mutableStateOf(currentUser?.fullName ?: "") }
+    var currentPw by remember { mutableStateOf("") }
+    var newPw by remember { mutableStateOf("") }
+    var confirmPw by remember { mutableStateOf("") }
+    var deleteConfirm by remember { mutableStateOf("") }
+    var securityFeedback by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -516,6 +536,155 @@ fun SettingsBottomSheet(
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Rounded.Lock, contentDescription = null, tint = BrandTeal600, modifier = Modifier.size(14.dp))
+                                Text(
+                                    "AES-256-GCM Vault Encrypted",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BrandTeal700,
+                                )
+                            }
+                            TextButton(onClick = { showVaultControls = !showVaultControls }) {
+                                Text(if (showVaultControls) "Hide Security" else "Manage Vault")
+                            }
+                        }
+
+                        if (showVaultControls) {
+                            HorizontalDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Keep signed in on device", style = MaterialTheme.typography.bodySmall)
+                                Switch(checked = keepSignedIn, onCheckedChange = onToggleKeepSignedIn)
+                            }
+
+                            if (!securityFeedback.isNullOrBlank()) {
+                                Text(
+                                    securityFeedback.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = BrandRose600,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = nameDraft,
+                                    onValueChange = { nameDraft = it; securityFeedback = null },
+                                    label = { Text("Display Name") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                )
+                                Button(
+                                    onClick = {
+                                        val err = onUpdateDisplayName(nameDraft)
+                                        securityFeedback = err
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) { Text("Save") }
+                            }
+
+                            if (currentUser.provider == AuthProvider.EMAIL) {
+                                Text("Password & Recovery Code", style = MaterialTheme.typography.labelMedium)
+                                OutlinedTextField(
+                                    value = currentPw,
+                                    onValueChange = { currentPw = it; securityFeedback = null },
+                                    label = { Text("Current Password") },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                )
+                                OutlinedTextField(
+                                    value = newPw,
+                                    onValueChange = { newPw = it; securityFeedback = null },
+                                    label = { Text("New Password (min 6 chars)") },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                )
+                                OutlinedTextField(
+                                    value = confirmPw,
+                                    onValueChange = { confirmPw = it; securityFeedback = null },
+                                    label = { Text("Confirm New Password") },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(
+                                        onClick = {
+                                            val err = onChangePassword(currentPw, newPw, confirmPw)
+                                            if (err != null) {
+                                                securityFeedback = err
+                                            } else {
+                                                currentPw = ""; newPw = ""; confirmPw = ""; securityFeedback = null
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) { Text("Update Password", maxLines = 1) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val err = onRotateRecoveryCode(currentPw)
+                                            if (err != null) securityFeedback = err else { currentPw = ""; onDismiss() }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("New Code", maxLines = 1)
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider()
+                            Text("Permanently Delete Account & Wipe Vault", style = MaterialTheme.typography.labelMedium, color = BrandRose600)
+                            OutlinedTextField(
+                                value = deleteConfirm,
+                                onValueChange = { deleteConfirm = it; securityFeedback = null },
+                                label = {
+                                    Text(
+                                        if (currentUser.provider == AuthProvider.EMAIL) "Confirm with current password"
+                                        else "Type DELETE to confirm"
+                                    )
+                                },
+                                visualTransformation = if (currentUser.provider == AuthProvider.EMAIL) PasswordVisualTransformation() else VisualTransformation.None,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    val err = onDeleteAccount(deleteConfirm)
+                                    if (err != null) securityFeedback = err else onDismiss()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = BrandRose600),
+                                border = BorderStroke(1.dp, BrandRose600.copy(alpha = 0.5f)),
+                            ) {
+                                Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Delete Account & Wipe Vault")
                             }
                         }
 
@@ -769,4 +938,49 @@ fun JsonInspectorSheet(
             }
         }
     }
+}
+
+/**
+ * One-time Vault Recovery Code Dialog shown when creating an Email account or resetting password.
+ */
+@Composable
+fun RecoveryCodeDialog(
+    code: String,
+    onCopy: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Shield, contentDescription = null, tint = BrandTeal600) },
+        title = { Text("Save Your Vault Recovery Code") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Store this recovery code securely. It is hashed with PBKDF2-SHA256 and is the only way to reset a forgotten password without losing your AES-256-GCM encrypted vault.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = BrandTeal600.copy(alpha = 0.12f),
+                    border = BorderStroke(1.5.dp, BrandTeal600),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = code,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 20.sp,
+                        color = BrandTeal700,
+                        modifier = Modifier.padding(vertical = 14.dp, horizontal = 16.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) { Text("I Saved It Safely") }
+        },
+        dismissButton = {
+            TextButton(onClick = onCopy) { Text("Copy Code") }
+        },
+    )
 }

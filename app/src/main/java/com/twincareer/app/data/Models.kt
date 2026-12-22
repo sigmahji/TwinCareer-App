@@ -121,3 +121,26 @@ data class PdfExtractionResult(
     val pageCount: Int,
     val warning: String? = null,
 )
+
+data class RoleMatchRank(
+    val job: JobOpportunity,
+    val matchScore: Int,
+    val matchedCount: Int,
+    val missingCount: Int,
+    val verdict: String,
+)
+
+data class StudentVaultSnapshot(
+    val selectedJobId: String = "job_2",
+    val customJob: JobOpportunity? = null,
+    val digitalTwin: DigitalTwin? = null,
+    val extractedRawText: String = "",
+    val matchResult: MatchResult? = null,
+    val baseMatchScoreBeforeSprint: Int? = null,
+    val sprintRoadmap: SprintRoadmap? = null,
+    val completedMilestoneIds: Set<String> = emptySet(),
+    val sprintAcquiredSkills: Set<String> = emptySet(),
+    val tailoredResumeMarkdown: String? = null,
+    val interviewDrill: InterviewDrill? = null,
+    val practicedQuestionKeys: Set<String> = emptySet(),
+)

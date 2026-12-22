@@ -681,6 +681,40 @@ object AiEngine {
             ?: "Docker"
 
         val technicalQuestions = when {
+            Regex("flutter", RegexOption.IGNORE_CASE).containsMatchIn(job.title) -> listOf(
+                TechnicalQuestion(
+                    question = "Explain the difference between Widget, Element, and RenderObject trees in Flutter, and how const constructors cut frame rebuild cost.",
+                    stackFocus = "Flutter Rendering",
+                    modelAnswerHighlights = "Explain immutable Widget configs vs mutable Element lifecycle vs RenderObject paint/layout, const widget caching, and DevTools frame profiling.",
+                ),
+                TechnicalQuestion(
+                    question = "How do you architect offline-first caching and reactive state management across Flutter screens consuming REST APIs and Firebase?",
+                    stackFocus = "State & Firebase",
+                    modelAnswerHighlights = "Cover Riverpod/Bloc repository separation, SQLite/Firestore offline cache, stream cleanup, and graceful retry states.",
+                ),
+                TechnicalQuestion(
+                    question = "How do you enforce user-scoped student data privacy in Firebase Auth and Firestore Security Rules so no user can read another's vault?",
+                    stackFocus = "Firebase Security",
+                    modelAnswerHighlights = "Verify request.auth != null && request.auth.uid == userId on document paths, validate field schemas, and test rules with Firebase Emulator.",
+                ),
+            )
+            Regex("devops|cloud", RegexOption.IGNORE_CASE).containsMatchIn(job.title) -> listOf(
+                TechnicalQuestion(
+                    question = "Walk through designing a lean, secure multi-stage Dockerfile for a backend service. Why should containers avoid running as root?",
+                    stackFocus = "Docker Security",
+                    modelAnswerHighlights = "Explain builder vs runtime stages, slim pinned images, non-root USER, minimal attack surface, and reproducible layer caching.",
+                ),
+                TechnicalQuestion(
+                    question = "How would you design a GitHub Actions CI/CD pipeline that executes tests, builds container images, and safely rolls back failed deploys?",
+                    stackFocus = "CI/CD Pipelines",
+                    modelAnswerHighlights = "Cover PR test gates, immutable SHA tags, health checks, blue-green/canary rollouts, and secrets hygiene.",
+                ),
+                TechnicalQuestion(
+                    question = "On Linux & AWS, how do you diagnose a production API experiencing high CPU, full disk, or intermittent 502 Bad Gateway responses?",
+                    stackFocus = "Linux & AWS Ops",
+                    modelAnswerHighlights = "Mention top/htop, df -h, journalctl/container logs, ss port inspection, CloudWatch metrics, security groups, and IAM least privilege.",
+                ),
+            )
             Regex("android|mobile", RegexOption.IGNORE_CASE).containsMatchIn(job.title) -> listOf(
                 TechnicalQuestion(
                     question = "How does recomposition work in Jetpack Compose, and how do you avoid unnecessary recompositions in a LazyColumn backed by StateFlow?",
@@ -818,4 +852,16 @@ object AiEngine {
         val notice = if (call.reason == "missing_key") null else "AI fallback (${call.reason}) — local interview coach used."
         return EngineResult(fallback, false, notice)
     }
+
+    fun evaluateAllRolesRanking(twin: DigitalTwin): List<RoleMatchRank> =
+        CatalogData.localMarketCatalog.map { job ->
+            val m = buildHeuristicMatch(twin, job)
+            RoleMatchRank(
+                job = job,
+                matchScore = m.matchScore,
+                matchedCount = m.matchedSkills.size,
+                missingCount = m.missingSkills.size,
+                verdict = m.matchVerdict,
+            )
+        }.sortedByDescending { it.matchScore }
 }

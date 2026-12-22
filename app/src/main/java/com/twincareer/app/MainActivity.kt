@@ -70,6 +70,7 @@ import com.twincareer.app.data.SimpleJson
 import com.twincareer.app.data.TwinCareerViewModel
 import com.twincareer.app.ui.components.BusyOverlay
 import com.twincareer.app.ui.components.JsonInspectorSheet
+import com.twincareer.app.ui.components.RecoveryCodeDialog
 import com.twincareer.app.ui.components.SettingsBottomSheet
 import com.twincareer.app.ui.components.WorkforceScorecardStrip
 import com.twincareer.app.ui.screens.CareerScreen
@@ -158,10 +159,15 @@ fun TwinCareerAppRoot(vm: TwinCareerViewModel = viewModel()) {
             LoginScreen(
                 googleAccounts = state.googleAccounts,
                 authError = state.authError,
+                keepSignedIn = state.keepSignedIn,
+                onToggleKeepSignedIn = { vm.setKeepSignedIn(it) },
                 onClearError = { vm.clearAuthError() },
-                onSignInEmail = { email, password -> vm.signInWithEmail(email, password) },
-                onRegisterEmail = { name, email, pass, confirm -> vm.registerWithEmail(name, email, pass, confirm) },
-                onSignInGoogle = { name, email -> vm.signInWithGoogle(name, email) },
+                onSignInEmail = { email, password, keep -> vm.signInWithEmail(email, password, keep) },
+                onRegisterEmail = { name, email, pass, confirm, keep -> vm.registerWithEmail(name, email, pass, confirm, keep) },
+                onSignInGoogle = { name, email, keep -> vm.signInWithGoogle(name, email, keep) },
+                onResetPasswordWithCode = { email, code, newPw, confirmPw ->
+                    vm.resetPasswordWithRecoveryCode(email, code, newPw, confirmPw)
+                },
             )
         } else {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -309,6 +315,9 @@ fun TwinCareerAppRoot(vm: TwinCareerViewModel = viewModel()) {
                                     onPasteTranscript = { vm.ingestPastedText(it) },
                                     onAddSkill = { vm.addManualSkill(it) },
                                     onRemoveSkill = { vm.removeSkill(it) },
+                                    onUpdateTwinProfile = { name, inst, deg, gpa, lvl, sum ->
+                                        vm.updateTwinProfile(name, inst, deg, gpa, lvl, sum)
+                                    },
                                     onInspectJson = { showJsonSheet = true },
                                     onGoToMarket = { vm.selectTab(MainTab.MARKET) },
                                 )
@@ -365,10 +374,16 @@ fun TwinCareerAppRoot(vm: TwinCareerViewModel = viewModel()) {
                 if (showSettingsSheet) {
                     SettingsBottomSheet(
                         currentUser = state.currentUser,
+                        keepSignedIn = state.keepSignedIn,
                         config = state.aiConfig,
                         darkTheme = state.darkTheme,
                         hasTwin = state.digitalTwin != null,
                         onDismiss = { showSettingsSheet = false },
+                        onToggleKeepSignedIn = { vm.setKeepSignedIn(it) },
+                        onUpdateDisplayName = { vm.updateDisplayName(it) },
+                        onChangePassword = { cur, next, conf -> vm.changePassword(cur, next, conf) },
+                        onRotateRecoveryCode = { vm.regenerateRecoveryCode(it) },
+                        onDeleteAccount = { vm.deleteAccountAndWipeVault(it) },
                         onUpdateConfig = { preset, key, url, model -> vm.updateAiConfig(preset, key, url, model) },
                         onToggleTheme = { vm.toggleDarkTheme() },
                         onShareTwinJson = {
@@ -379,6 +394,18 @@ fun TwinCareerAppRoot(vm: TwinCareerViewModel = viewModel()) {
                         onReplayOnboarding = { vm.replayOnboarding() },
                         onResetState = { vm.resetAllState() },
                         onSignOut = { vm.signOutAndLockVault() },
+                    )
+                }
+
+                // One-Time Vault Recovery Code Dialog
+                state.issuedRecoveryCode?.let { recoveryCode ->
+                    RecoveryCodeDialog(
+                        code = recoveryCode,
+                        onCopy = {
+                            clipboard.setText(AnnotatedString(recoveryCode))
+                            scope.launch { snackbarHostState.showSnackbar("Copied Vault Recovery Code!") }
+                        },
+                        onDismiss = { vm.dismissIssuedRecoveryCode() },
                     )
                 }
 

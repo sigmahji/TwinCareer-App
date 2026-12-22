@@ -47,7 +47,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -89,10 +91,13 @@ import com.twincareer.app.ui.theme.BrandTeal700
 fun LoginScreen(
     googleAccounts: List<StudentAccount>,
     authError: String?,
+    keepSignedIn: Boolean,
+    onToggleKeepSignedIn: (Boolean) -> Unit,
     onClearError: () -> Unit,
-    onSignInEmail: (email: String, password: String) -> Unit,
-    onRegisterEmail: (fullName: String, email: String, password: String, confirmPassword: String) -> Unit,
-    onSignInGoogle: (fullName: String, email: String) -> Unit,
+    onSignInEmail: (email: String, password: String, keepSignedIn: Boolean) -> Unit,
+    onRegisterEmail: (fullName: String, email: String, password: String, confirmPassword: String, keepSignedIn: Boolean) -> Unit,
+    onSignInGoogle: (fullName: String, email: String, keepSignedIn: Boolean) -> Unit,
+    onResetPasswordWithCode: (email: String, recoveryCode: String, newPassword: String, confirmPassword: String) -> String?,
 ) {
     var mode by remember { mutableIntStateOf(0) } // 0 = Sign In, 1 = Create Account
     var fullName by remember { mutableStateOf("") }
@@ -101,6 +106,7 @@ fun LoginScreen(
     var confirmPassword by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var showGoogleSheet by remember { mutableStateOf(false) }
+    var showRecoverySheet by remember { mutableStateOf(false) }
 
     val (strengthLevel, strengthLabel) = remember(password) {
         AuthCrypto.evaluatePasswordStrength(password)
@@ -171,7 +177,7 @@ fun LoginScreen(
                 ) {
                     Icon(Icons.Rounded.Shield, contentDescription = null, tint = Color(0xFF6EE7B7), modifier = Modifier.size(15.dp))
                     Text(
-                        text = "Private Per-Student Data Vault • PBKDF2 Protected",
+                        text = "AES-256-GCM Encrypted Vault • PBKDF2 Protected",
                         color = Color(0xFFA7F3D0),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -406,14 +412,39 @@ fun LoginScreen(
                         )
                     }
 
+                    // Keep Signed In Toggle & Forgot Password Link
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Switch(
+                                checked = keepSignedIn,
+                                onCheckedChange = onToggleKeepSignedIn,
+                            )
+                            Text(
+                                text = "Keep signed in",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { showRecoverySheet = true }) {
+                            Text("Forgot password?", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
                     // Submit Button
                     GradientActionButton(
                         text = if (mode == 0) "Sign In with Email" else "Create Protected Account",
                         onClick = {
                             if (mode == 0) {
-                                onSignInEmail(email, password)
+                                onSignInEmail(email, password, keepSignedIn)
                             } else {
-                                onRegisterEmail(fullName, email, password, confirmPassword)
+                                onRegisterEmail(fullName, email, password, confirmPassword, keepSignedIn)
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -421,7 +452,7 @@ fun LoginScreen(
                     )
 
                     Text(
-                        text = "Your academic transcripts, skills, and ATS resumes are stored strictly inside your private account vault and locked when you sign out.",
+                        text = "Passwords are salted with PBKDF2-SHA256 and your transcripts, skills, and ATS resumes are encrypted at rest with AES-256-GCM.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -493,7 +524,7 @@ fun LoginScreen(
                             .clip(RoundedCornerShape(14.dp))
                             .clickable {
                                 showGoogleSheet = false
-                                onSignInGoogle(acc.fullName, acc.email)
+                                onSignInGoogle(acc.fullName, acc.email, keepSignedIn)
                             },
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -579,7 +610,7 @@ fun LoginScreen(
                                     sheetError = "Enter a valid Google email address."
                                 } else {
                                     showGoogleSheet = false
-                                    onSignInGoogle(customGoogleName, customGoogleEmail)
+                                    onSignInGoogle(customGoogleName, customGoogleEmail, keepSignedIn)
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -589,6 +620,94 @@ fun LoginScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // Forgot Password / Vault Recovery Code Sheet
+    if (showRecoverySheet) {
+        val recSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        var recEmail by remember { mutableStateOf(email) }
+        var recCode by remember { mutableStateOf("") }
+        var recNewPw by remember { mutableStateOf("") }
+        var recConfirmPw by remember { mutableStateOf("") }
+        var recError by remember { mutableStateOf<String?>(null) }
+
+        ModalBottomSheet(
+            onDismissRequest = { showRecoverySheet = false },
+            sheetState = recSheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Reset Password via Recovery Code", style = MaterialTheme.typography.titleLarge)
+                    IconButton(onClick = { showRecoverySheet = false }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close recovery sheet")
+                    }
+                }
+                Text(
+                    "Enter the Vault Recovery Code (TC-XXXX-XXXX) saved when you created your account to set a new password without losing your encrypted vault.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!recError.isNullOrBlank()) {
+                    Text(recError.orEmpty(), color = BrandRose600, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedTextField(
+                    value = recEmail,
+                    onValueChange = { recEmail = it; recError = null },
+                    label = { Text("Account Email") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                OutlinedTextField(
+                    value = recCode,
+                    onValueChange = { recCode = it; recError = null },
+                    label = { Text("Vault Recovery Code") },
+                    placeholder = { Text("TC-XXXX-XXXX") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                OutlinedTextField(
+                    value = recNewPw,
+                    onValueChange = { recNewPw = it; recError = null },
+                    label = { Text("New Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                OutlinedTextField(
+                    value = recConfirmPw,
+                    onValueChange = { recConfirmPw = it; recError = null },
+                    label = { Text("Confirm New Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                GradientActionButton(
+                    text = "Reset Password & Unlock Vault",
+                    onClick = {
+                        val err = onResetPasswordWithCode(recEmail, recCode, recNewPw, recConfirmPw)
+                        if (err != null) recError = err else showRecoverySheet = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = listOf(BrandTeal600, BrandTeal700),
+                )
             }
         }
     }

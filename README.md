@@ -7,7 +7,7 @@
 
 ## Download & Install APK
 
-- **Direct Installable APK (Android 8.0+ / API 26+):** [`releases/TwinCareer.apk`](releases/TwinCareer.apk)
+- **Direct Installable APK (v1.2.0, Android 8.0+ / API 26+):** [`releases/TwinCareer.apk`](releases/TwinCareer.apk)
 - Download `TwinCareer.apk` onto your Android device and tap to install.
 
 ---
@@ -22,10 +22,10 @@
 
 ## Key Native Mobile Features
 
-- **Protected Student Login & Private Data Vault:** Sign in via **Continue with Google** (native Google Account Chooser sheet) or **Email & Password** (`Sign In` / `Create Account` hashed with salted `PBKDF2WithHmacSHA256`). Every student's transcripts, Digital Twin, sprint progress, and resumes stay strictly isolated in their own per-account vault and lock immediately on Sign Out.
+- **Protected Student Login & AES-256-GCM Encrypted Data Vault:** Sign in via **Continue with Google** (native Google Account Chooser sheet) or **Email & Password** (`Sign In` / `Create Account` hashed with salted `PBKDF2WithHmacSHA256`, plus **Vault Recovery Code** password reset, brute-force lockout protection, anti-takeover provider guards, and **Keep signed in** toggle). Every student's full vault (Digital Twin, match analysis, sprint progress, tailored resume, and interview practice) is **encrypted at rest with AES-256-GCM** and managed from the Account & Security Controls sheet (Edit Name, Change Password, Rotate Recovery Code, Delete Account & Wipe Vault).
 - **Animated 3-Slide Onboarding Showcase:** Custom Jetpack Compose Canvas illustrations (orbiting skill graph, Islamabad/Lahore/Rawalpindi radar pulse, rising career trajectory) with 1-tap Demo Quick-Start.
-- **Native PDF Transcript Ingestion:** Uses Android `OpenDocument` picker + pure-Kotlin `FlateDecode` (`java.util.zip.Inflater`) PDF text extractor to parse transcripts/CVs directly on-device.
-- **Pakistani Tech Market Radar:** Filterable local roles across **Islamabad, Lahore & Rawalpindi** with transparent PKR salary bands, custom JD matching, and spring-animated Compose Canvas radial Match Score Gauge.
+- **Native PDF Transcript Ingestion & Editable Digital Twin:** Uses Android `OpenDocument` picker + pure-Kotlin `FlateDecode` (`java.util.zip.Inflater`) PDF text extractor to parse transcripts/CVs directly on-device, plus an interactive **Edit Profile** sheet to refine academic details anytime.
+- **Pakistani Tech Market Radar (6 Roles + All-Roles Comparison):** Filterable local roles across **Islamabad, Lahore & Rawalpindi** (*Android*, *Python Backend*, *AI / Data Science*, *Frontend*, *DevOps / Cloud*, *Flutter*) with transparent PKR salary bands, custom JD matching, an instant **Compare All 6 Roles Best-Fit Radar**, and spring-animated Compose Canvas radial Match Score Gauge.
 - **Gamified 7-Day Micro-Sprint:** Haptic-feedback milestone checkboxes that live-update your `DigitalTwin` competencies, boost your Match Score in real time, and provide a 1-tap copy GitHub Capstone prompt.
 - **Career Launch Studio:**
   - **ATS CV Tailor:** Google X-Y-Z formatted resume with Styled Paper Preview, Raw Markdown view, Clipboard Copy, Native Android Share Sheet, and Save `.md` via Storage Access Framework.

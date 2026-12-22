@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.School
@@ -79,6 +80,7 @@ fun TwinScreen(
     onPasteTranscript: (String) -> Unit,
     onAddSkill: (String) -> Unit,
     onRemoveSkill: (String) -> Unit,
+    onUpdateTwinProfile: (String, String, String, String, String, String) -> Unit,
     onInspectJson: () -> Unit,
     onGoToMarket: () -> Unit,
 ) {
@@ -87,6 +89,7 @@ fun TwinScreen(
     var showPasteSheet by remember { mutableStateOf(false) }
     var pasteDraft by remember { mutableStateOf("") }
     var showRawExtracted by remember { mutableStateOf(false) }
+    var showEditTwinSheet by remember { mutableStateOf(false) }
 
     val twin = state.digitalTwin
 
@@ -125,18 +128,34 @@ fun TwinScreen(
                             )
                         }
                         if (twin != null) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = Color.White.copy(alpha = 0.14f),
-                                modifier = Modifier.clickable { onInspectJson() },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    modifier = Modifier.clickable { showEditTwinSheet = true },
                                 ) {
-                                    Icon(Icons.Rounded.Code, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                    Text("JSON", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                        Text("Edit", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    modifier = Modifier.clickable { onInspectJson() },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Code, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                        Text("JSON", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
                         }
@@ -584,6 +603,43 @@ fun TwinScreen(
                         onPasteTranscript(pasteDraft)
                         pasteDraft = ""
                         showPasteSheet = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
+    if (showEditTwinSheet && twin != null) {
+        var eName by remember(twin) { mutableStateOf(twin.name) }
+        var eInst by remember(twin) { mutableStateOf(twin.institution) }
+        var eDegree by remember(twin) { mutableStateOf(twin.degree) }
+        var eGpa by remember(twin) { mutableStateOf(twin.gpa) }
+        var eLevel by remember(twin) { mutableStateOf(twin.experienceLevel) }
+        var eSummary by remember(twin) { mutableStateOf(twin.strengthsSummary) }
+
+        ModalBottomSheet(onDismissRequest = { showEditTwinSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Edit Student Digital Twin", style = MaterialTheme.typography.titleLarge)
+                OutlinedTextField(value = eName, onValueChange = { eName = it }, label = { Text("Full Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
+                OutlinedTextField(value = eInst, onValueChange = { eInst = it }, label = { Text("Institution") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(value = eDegree, onValueChange = { eDegree = it }, label = { Text("Degree") }, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp))
+                    OutlinedTextField(value = eGpa, onValueChange = { eGpa = it }, label = { Text("CGPA") }, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp))
+                }
+                OutlinedTextField(value = eLevel, onValueChange = { eLevel = it }, label = { Text("Experience Standing") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
+                OutlinedTextField(value = eSummary, onValueChange = { eSummary = it }, label = { Text("Executive Summary") }, minLines = 3, maxLines = 4, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
+                GradientActionButton(
+                    text = "Save Profile Changes",
+                    onClick = {
+                        onUpdateTwinProfile(eName, eInst, eDegree, eGpa, eLevel, eSummary)
+                        showEditTwinSheet = false
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )

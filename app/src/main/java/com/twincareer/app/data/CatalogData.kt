@@ -92,6 +92,45 @@ object CatalogData {
             ),
             niceToHave = listOf("Next.js", "Redux Toolkit", "Playwright", "Accessibility (WCAG)"),
         ),
+        JobOpportunity(
+            id = "job_5",
+            title = "Junior DevOps / Cloud Engineer",
+            company = "Devsinc / Systems Cloud Ops",
+            city = "Lahore",
+            cityDisplay = "Lahore / Hybrid",
+            salaryPkr = "PKR 115,000 – 160,000 / mo",
+            workMode = "Hybrid (Gulberg / DHA Phase 6)",
+            description = "Automate containerized deployments, cloud observability, and CI/CD delivery pipelines for SaaS teams. Work daily with Docker, Linux CLI, GitHub Actions CI/CD, AWS foundational services, Python automation scripts, and SQL backups.",
+            requiredSkills = listOf(
+                "Docker",
+                "Linux CLI",
+                "Git",
+                "CI/CD",
+                "AWS",
+                "Python",
+                "SQL",
+            ),
+            niceToHave = listOf("Kubernetes", "Terraform", "Nginx", "Prometheus"),
+        ),
+        JobOpportunity(
+            id = "job_6",
+            title = "Junior Flutter / Cross-Platform Mobile Developer",
+            company = "Afiniti / Tkxel Mobility",
+            city = "Islamabad",
+            cityDisplay = "Islamabad / Remote",
+            salaryPkr = "PKR 105,000 – 145,000 / mo",
+            workMode = "Remote / Islamabad I-8 Hub",
+            description = "Deliver sleek iOS and Android apps from a single Flutter codebase. Build responsive Material 3 screens, integrate REST APIs and Firebase Auth/Firestore, manage reactive state cleanly, and collaborate via Git workflows.",
+            requiredSkills = listOf(
+                "Flutter",
+                "REST APIs",
+                "Firebase",
+                "State Management",
+                "Git",
+                "SQLite",
+            ),
+            niceToHave = listOf("Dart", "Riverpod / Bloc", "CI/CD", "Unit Testing"),
+        ),
     )
 
     val demoPrimaryRawText = """
@@ -448,6 +487,51 @@ object CatalogData {
                 "Simulate 500 server failures and offline states to verify graceful UX.",
             ),
             deliverable = "Resilient API layer wired to live searchable dashboard views.",
+        ),
+        "CI/CD" to SprintPlaybook(
+            focus = "Automated Build, Test & Release Pipelines with GitHub Actions",
+            tasks = listOf(
+                "Author a .github/workflows/ci.yml running linting, unit tests, and container verification on every PR.",
+                "Configure dependency caching, branch protection checks, and environment secrets hygiene.",
+                "Add a release workflow producing tagged build artifacts automatically.",
+            ),
+            deliverable = "Green GitHub Actions CI/CD workflow badge on a public repository.",
+        ),
+        "AWS" to SprintPlaybook(
+            focus = "Cloud Foundations: EC2, S3, IAM & Least-Privilege Deployments",
+            tasks = listOf(
+                "Configure IAM least-privilege roles, security groups, and an S3 asset bucket with lifecycle rules.",
+                "Deploy a containerized API to cloud compute with HTTPS reverse proxy and health monitoring.",
+                "Document infrastructure cost controls and architecture diagram in README.",
+            ),
+            deliverable = "Live cloud deployment guide + reproducible CLI deployment scripts.",
+        ),
+        "Flutter" to SprintPlaybook(
+            focus = "Cross-Platform UI Architecture with Flutter & Dart",
+            tasks = listOf(
+                "Build modular Material 3 Flutter screens with responsive layouts and immutable Dart models.",
+                "Wire async REST API calls with typed deserialization, shimmer loaders, and offline retry banners.",
+                "Add widget tests validating core user interactions across viewports.",
+            ),
+            deliverable = "3-screen Flutter prototype with passing widget tests and screenshots.",
+        ),
+        "Firebase" to SprintPlaybook(
+            focus = "Firebase Auth, Firestore Security Rules & Realtime Sync",
+            tasks = listOf(
+                "Integrate Firebase Auth (Email + Google) and model user-scoped Firestore collections with strict rules.",
+                "Implement offline persistence and optimistic UI updates for student records.",
+                "Verify unauthorized cross-user reads are blocked via Firestore rule tests.",
+            ),
+            deliverable = "Rule-protected Firebase backend integration with Auth + Firestore sync.",
+        ),
+        "SQLite" to SprintPlaybook(
+            focus = "Local Relational Persistence & Indexing with SQLite",
+            tasks = listOf(
+                "Design normalized SQLite tables with foreign keys, migrations, and composite indexes.",
+                "Implement parameterized CRUD DAO helpers preventing SQL injection.",
+                "Write automated persistence tests verifying schema migration safety.",
+            ),
+            deliverable = "Tested local SQLite repository layer with schema migration support.",
         ),
     )
 }
